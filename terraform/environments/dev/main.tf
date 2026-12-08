@@ -28,10 +28,11 @@ module "eks" {
 
   private_subnet_ids = module.networking.private_subnet_ids
 
-  node_instance_types = ["t3.small"]
-  node_min_size       = 2
-  node_desired_size   = 2
-  node_max_size       = 3
+  node_instance_types = ["m7i-flex.large"]
+
+  node_min_size     = 3
+  node_desired_size = 3
+  node_max_size     = 3
 
   cluster_endpoint_public_access       = true
   cluster_endpoint_public_access_cidrs = [var.admin_ip_cidr]
