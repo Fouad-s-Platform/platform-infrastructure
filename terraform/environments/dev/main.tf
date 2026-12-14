@@ -38,3 +38,12 @@ module "eks" {
   cluster_endpoint_public_access_cidrs = [var.admin_ip_cidr]
 
 }
+
+module "ecr" {
+  source = "../../modules/ecr"
+
+  project_name    = var.project_name
+  environment     = var.environment
+  repository_name = "${var.project_name}/${var.environment}/ci-sandbox"
+  max_image_count = 10
+}
