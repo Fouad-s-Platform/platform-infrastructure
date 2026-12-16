@@ -70,7 +70,7 @@ data "aws_iam_policy_document" "tekton_ecr" {
       "ecr:PutImage"
     ]
 
-    resources = [module.ecr.repository_arn]
+    resources = [data.aws_ecr_repository.ci_sandbox.arn]
   }
 }
 

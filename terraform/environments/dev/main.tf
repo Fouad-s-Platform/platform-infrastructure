@@ -39,11 +39,3 @@ module "eks" {
 
 }
 
-module "ecr" {
-  source = "../../modules/ecr"
-
-  project_name    = var.project_name
-  environment     = var.environment
-  repository_name = "${var.project_name}/${var.environment}/ci-sandbox"
-  max_image_count = 10
-}

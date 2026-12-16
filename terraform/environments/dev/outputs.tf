@@ -22,22 +22,22 @@ output "nat_gateway_id" {
 
 output "ecr_repository_name" {
   description = "Name of the CI sandbox ECR repository"
-  value       = module.ecr.repository_name
+  value       = data.aws_ecr_repository.ci_sandbox.name
 }
 
 output "ecr_repository_arn" {
   description = "ARN of the CI sandbox ECR repository"
-  value       = module.ecr.repository_arn
+  value       = data.aws_ecr_repository.ci_sandbox.arn
 }
 
 output "ecr_repository_url" {
   description = "URL of the CI sandbox ECR repository"
-  value       = module.ecr.repository_url
+  value       = data.aws_ecr_repository.ci_sandbox.repository_url
 }
 
 output "ecr_registry_id" {
   description = "AWS account ID of the ECR registry"
-  value       = module.ecr.registry_id
+  value       = data.aws_ecr_repository.ci_sandbox.registry_id
 }
 
 # Tekton workload identity outputs

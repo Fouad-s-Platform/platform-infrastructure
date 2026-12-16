@@ -3,6 +3,11 @@ resource "aws_ecr_repository" "this" {
   image_tag_mutability = "IMMUTABLE"
   force_delete         = false
 
+
+  lifecycle {
+    prevent_destroy = true
+  }
+
   encryption_configuration {
     encryption_type = "AES256"
   }
