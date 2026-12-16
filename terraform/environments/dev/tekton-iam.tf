@@ -21,7 +21,7 @@ data "aws_iam_policy_document" "tekton_assume_role" {
     condition {
       test     = "StringEquals"
       variable = "aws:RequestTag/kubernetes-service-account"
-      values   = ["pipeline-runner"]
+      values   = ["publish-runner"]
     }
 
     condition {
@@ -83,7 +83,7 @@ resource "aws_iam_role_policy" "tekton_ecr" {
 resource "aws_eks_pod_identity_association" "tekton" {
   cluster_name    = module.eks.cluster_name
   namespace       = "platform-ci"
-  service_account = "pipeline-runner"
+  service_account = "publish-runner"
   role_arn        = aws_iam_role.tekton.arn
 
   depends_on = [
