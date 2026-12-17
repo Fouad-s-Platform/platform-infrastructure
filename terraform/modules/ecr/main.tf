@@ -3,7 +3,6 @@ resource "aws_ecr_repository" "this" {
   image_tag_mutability = "IMMUTABLE"
   force_delete         = false
 
-
   lifecycle {
     prevent_destroy = true
   }
@@ -31,27 +30,13 @@ resource "aws_ecr_lifecycle_policy" "this" {
     rules = [
       {
         rulePriority = 1
-        description  = "Expire untagged images after one day"
+        description  = "Retain recent application build images"
 
         selection = {
-          tagStatus   = "untagged"
-          countType   = "sinceImagePushed"
-          countUnit   = "days"
-          countNumber = 1
-        }
-
-        action = {
-          type = "expire"
-        }
-      },
-      {
-        rulePriority = 2
-        description  = "Retain recent container images"
-
-        selection = {
-          tagStatus   = "any"
-          countType   = "imageCountMoreThan"
-          countNumber = var.max_image_count
+          tagStatus     = "tagged"
+          tagPrefixList = [var.build_tag_prefix]
+          countType     = "imageCountMoreThan"
+          countNumber   = var.max_image_count
         }
 
         action = {
