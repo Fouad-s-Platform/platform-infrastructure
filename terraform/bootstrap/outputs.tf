@@ -45,3 +45,18 @@ output "image_signing_key_alias" {
   description = "Alias of the container image signing key"
   value       = aws_kms_alias.image_signing.name
 }
+
+output "platform_dns_zone_id" {
+  description = "Route 53 public hosted zone ID"
+  value       = aws_route53_zone.platform.zone_id
+}
+
+output "platform_dns_name_servers" {
+  description = "Authoritative nameservers for domain delegation"
+  value       = aws_route53_zone.platform.name_servers
+}
+
+output "platform_certificate_arn" {
+  description = "ACM certificate ARN for public platform ingress"
+  value       = aws_acm_certificate.platform.arn
+}
