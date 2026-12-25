@@ -15,6 +15,7 @@ DNS_TTL=60
 DNS_RECORDS=(
     "payment.fouadyasin.me"
     "webhooks.fouadyasin.me"
+    "auth.fouadyasin.me"
 )
 
 # Kubernetes configuration
