@@ -16,6 +16,8 @@ DNS_RECORDS=(
     "payment.fouadyasin.me"
     "webhooks.fouadyasin.me"
     "auth.fouadyasin.me"
+    "argocd.fouadyasin.me"
+    "grafana.fouadyasin.me"
 )
 
 # Kubernetes configuration
@@ -96,6 +98,38 @@ kubectl create secret generic github-app-credentials \
     --from-file=private-key.pem="${SECRETS_DIR}/github-app-private-key.pem" \
     --dry-run=client -o yaml |
     kubectl apply --server-side -f -
+
+
+# Restore Grafana credentials
+
+log "Restoring Grafana credentials"
+
+GRAFANA_SECRET_DIR="$HOME/.fouads-platform/secrets/grafana"
+
+for file in admin-password client-secret; do
+    [[ -r "$GRAFANA_SECRET_DIR/$file" && -s "$GRAFANA_SECRET_DIR/$file" ]] || {
+        echo "[ERROR] Missing Grafana credential: $file" >&2
+        exit 1
+    }
+done
+
+if ! kubectl get namespace platform-observability >/dev/null 2>&1; then
+    kubectl apply --server-side \
+        -f "$HOME/platform-gitops/components/observability/manifests/namespace.yaml"
+fi
+
+kubectl create secret generic grafana-admin \
+    -n platform-observability \
+    --from-literal=admin-user=admin \
+    --from-file=admin-password="$GRAFANA_SECRET_DIR/admin-password" \
+    --dry-run=client -o yaml |
+kubectl apply --server-side -f -
+
+kubectl create secret generic grafana-oidc \
+    -n platform-observability \
+    --from-file=client-secret="$GRAFANA_SECRET_DIR/client-secret" \
+    --dry-run=client -o yaml |
+kubectl apply --server-side -f -
 
 # --------------------------------------------------
 # 4. Discover the new Network Load Balancer
@@ -202,5 +236,95 @@ for record in "${DNS_RECORDS[@]}"; do
         --query "ResourceRecordSets[?Name=='${record}.' && Type=='CNAME'].{Name:Name,TTL:TTL,Target:ResourceRecords[0].Value}" \
         --output table
 done
+
+# --------------------------------------------------
+# 7. Restore Keycloak identity database
+# --------------------------------------------------
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+GITOPS_DIR="${GITOPS_DIR:-$HOME/platform-gitops}"
+BACKUP_DIR="$HOME/.fouads-platform/backups/keycloak"
+BACKUP_FILE="$BACKUP_DIR/keycloak-baseline.dump.gpg"
+SECRET_DIR="$HOME/.fouads-platform/secrets/keycloak"
+
+kubectl wait --for=create namespace/platform-identity \
+  --timeout=300s
+
+KEYCLOAK_SECRET=$(kubectl get secret keycloak-bootstrap-admin \
+  -n platform-identity --ignore-not-found -o name)
+
+if [[ -z "$KEYCLOAK_SECRET" ]]; then
+
+  log "Restoring Keycloak from saved baseline"
+
+  (
+    cd "$BACKUP_DIR"
+    sha256sum --check keycloak-baseline.dump.gpg.sha256
+  )
+
+  kubectl wait --for=create application/keycloak \
+    -n argocd --timeout=300s
+
+  kubectl wait --for=create deployment/keycloak \
+    -n platform-identity --timeout=300s
+
+  kubectl wait --for=create statefulset/keycloak-postgres \
+    -n platform-identity --timeout=300s
+
+  for APP in platform-dev keycloak; do
+    kubectl patch application "$APP" \
+      -n argocd --type=merge \
+      -p '{"spec":{"syncPolicy":{"automated":null}}}'
+  done
+
+  kubectl scale deployment/keycloak \
+    -n platform-identity --replicas=0
+
+  KEYCLOAK_PODS=$(kubectl get pods -n platform-identity \
+    -l app.kubernetes.io/name=keycloak -o name)
+
+  if [[ -n "$KEYCLOAK_PODS" ]]; then
+    kubectl wait --for=delete pods \
+      -n platform-identity \
+      -l app.kubernetes.io/name=keycloak \
+      --timeout=180s
+  fi
+
+  # Restore PostgreSQL credentials first.
+  kubectl create secret generic keycloak-postgres-admin \
+    -n platform-identity \
+    --from-file=password="$SECRET_DIR/postgres-admin-password" \
+    --dry-run=client -o yaml |
+  kubectl apply --server-side -f -
+
+  kubectl create secret generic keycloak-db-credentials \
+    -n platform-identity \
+    --from-file=password="$SECRET_DIR/keycloak-db-password" \
+    --dry-run=client -o yaml |
+  kubectl apply --server-side -f -
+
+  # Recover database before permitting Keycloak startup.
+  bash "$SCRIPT_DIR/restore-keycloak-db.sh" \
+    --restore "$BACKUP_FILE"
+
+  bash "$SCRIPT_DIR/restore-keycloak.sh"
+
+  kubectl scale deployment/keycloak \
+    -n platform-identity --replicas=1
+
+  # Restore GitOps reconciliation.
+  kubectl apply -f "$GITOPS_DIR/argocd/applications/keycloak.yaml"
+  kubectl apply -f "$GITOPS_DIR/bootstrap/root-application.yaml"
+
+  kubectl rollout status deployment/keycloak \
+    -n platform-identity --timeout=300s
+
+  log "Keycloak database recovered successfully"
+
+else
+
+  log "Keycloak credentials already exist; skipping database recovery"
+
+fi
 
 log "Development platform restoration completed successfully"
