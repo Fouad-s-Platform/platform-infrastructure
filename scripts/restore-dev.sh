@@ -35,6 +35,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GITOPS_DIR="${GITOPS_DIR:-$HOME/platform-gitops}"
 KUBERNETES_DIR="${KUBERNETES_DIR:-$HOME/platform-kubernetes}"
 VAULT_DIR="$SECRETS_DIR/vault"
+WEBHOOK_FILE="$SECRETS_DIR/alertmanager/discord-webhook-url"
 
 log() {
     printf '\n[INFO] %s\n' "$*"
@@ -75,6 +76,7 @@ for file in \
     "$VAULT_DIR/tls/ca.crt" \
     "$VAULT_DIR/tls/vault.crt" \
     "$VAULT_DIR/tls/vault.key" \
+    "$WEBHOOK_FILE" \
     "$GITOPS_DIR/components/vault/policies/observability-alertmanager.hcl" \
     "$GITOPS_DIR/components/vault/policies/observability-alertmanager-role.json" \
     "$KUBERNETES_DIR/scripts/bootstrap-dev.sh" \
@@ -493,6 +495,37 @@ restore_vault() (
         --data @"$GITOPS_DIR/components/vault/policies/observability-alertmanager-role.json" \
         "$VAULT_ADDR/v1/auth/kubernetes/role/observability-alertmanager"
 
+    log "Restoring Discord notification credential"
+
+    WEBHOOK_PATH="$VAULT_ADDR/v1/secret/data/platform-observability/alertmanager"
+
+    HTTP_CODE=$(vault_api --no-fail --output /dev/null \
+        --write-out '%{http_code}' "$WEBHOOK_PATH")
+
+    case "$HTTP_CODE" in
+        200)
+            vault_api "$WEBHOOK_PATH" |
+                jq -e '.data.data.webhook_url | type == "string" and length > 0' >/dev/null ||
+                fail "Existing Vault secret is missing the Discord webhook"
+            log "Discord credential already exists; preserving it"
+            ;;
+        404)
+            [[ $(<"$WEBHOOK_FILE") == https://discord.com/api/webhooks/* ]] ||
+                fail "Invalid local Discord webhook URL"
+
+            jq -n --rawfile url "$WEBHOOK_FILE" \
+                '{options: {cas: 0}, data: {webhook_url: $url}}' |
+                vault_curl --header @<(printf 'X-Vault-Token: %s\n' "$ROOT_TOKEN") \
+                    --request POST --data-binary @- "$WEBHOOK_PATH" |
+                jq -e '.data.version > 0' >/dev/null
+
+            log "Discord credential restored to Vault"
+            ;;
+        *)
+            fail "Vault credential lookup returned HTTP $HTTP_CODE"
+            ;;
+    esac
+
     unset ROOT_TOKEN
 
     kubectl wait --for=condition=Ready pod/vault-0 -n platform-secrets --timeout=180s
@@ -539,6 +572,13 @@ for ((attempt=1; attempt<=60; attempt++)); do
             $p != "Failed" and $p != "Error" and $p != "Running" and $p != "Terminating"))' \
         <<< "$APPS" >/dev/null; then
         kubectl get applications -n argocd
+        kubectl wait --for=condition=Ready \
+            externalsecret/alertmanager-notification-credentials \
+            -n platform-observability --timeout=180s
+
+        kubectl get secret alertmanager-notification-credentials \
+            -n platform-observability
+
         log "Development platform restoration completed successfully"
         exit 0
     fi
